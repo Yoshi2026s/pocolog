@@ -30,7 +30,9 @@ jobs:
       - name: Run mobile tests
         run: |
           node_dir="$(dirname "$(dirname "$(command -v node)")")"
-          docker run --rm --ipc=host \
+          # Playwright serves the local build and blocks external requests.
+          docker run --rm --ipc=host --network none \
+            --env npm_config_update_notifier=false \
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             --volume "$node_dir:/opt/test-node:ro" \
             --workdir /workspace "$PLAYWRIGHT_IMAGE" \
