@@ -30,7 +30,7 @@ jobs:
       - name: Run mobile tests
         run: |
           node_dir="$(dirname "$(dirname "$(command -v node)")")"
-          # Playwright fulfils every test page request from the local build.
+          # Playwright serves the local build and blocks external requests.
           docker run --rm --ipc=host --network none \
             --env npm_config_update_notifier=false \
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
