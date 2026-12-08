@@ -8,6 +8,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    container:
+      # Match Playwright in package-lock.json to reuse Chromium and its system dependencies.
+      image: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb
+      options: --ipc=host
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,5 +21,4 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:mobile
