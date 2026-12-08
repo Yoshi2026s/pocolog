@@ -26,7 +26,15 @@ jobs:
           prepare_chromium() {
             # Keep the Japanese font used by the Playwright image for layout checks.
             if ! fc-list -q 'IPAGothic:lang=ja'; then
-              timeout 12s sudo apt-get install -y --no-install-recommends fonts-ipafont-gothic || return
+              (
+                font_dir="$HOME/.local/share/fonts/pocolog"
+                mkdir -p "$font_dir" "$RUNNER_TEMP/pocolog-font" &&
+                  cd "$RUNNER_TEMP/pocolog-font" &&
+                  timeout 12s apt-get download fonts-ipafont-gothic &&
+                  dpkg-deb -x fonts-ipafont-gothic_*.deb . &&
+                  find usr/share/fonts -type f -name '*.ttf' -exec cp -t "$font_dir" {} + &&
+                  fc-cache "$font_dir"
+              ) || return
             fi
             fc-list -q 'IPAGothic:lang=ja' &&
               timeout 20s ./node_modules/.bin/playwright install --only-shell --no-progress chromium &&
