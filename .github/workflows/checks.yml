@@ -9,7 +9,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      # Match Playwright in package-lock.json to reuse Chromium and its system dependencies.
+      # Keep the fallback image aligned with Playwright in package-lock.json.
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb
     steps:
       - uses: actions/checkout@v4
@@ -19,19 +19,51 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: npm ci
       - name: Build and prepare Chromium
+        id: browser
         run: |
-          docker pull "$PLAYWRIGHT_IMAGE" &
+          prepare_chromium() {
+            # Keep the Japanese font used by the Playwright image for layout checks.
+            if ! fc-list -q 'IPAGothic:lang=ja'; then
+              (
+                font_dir="$HOME/.local/share/fonts/pocolog"
+                mkdir -p "$font_dir" "$RUNNER_TEMP/pocolog-font" &&
+                  cd "$RUNNER_TEMP/pocolog-font" &&
+                  timeout 12s apt-get download fonts-ipafont-gothic &&
+                  dpkg-deb -x fonts-ipafont-gothic_*.deb . &&
+                  find usr/share/fonts -type f -name '*.ttf' -exec cp -t "$font_dir" {} + &&
+                  fc-cache "$font_dir"
+              ) || return
+            fi
+            fc-list -q 'IPAGothic:lang=ja' &&
+              timeout 20s ./node_modules/.bin/playwright install --only-shell --no-progress chromium &&
+              timeout 10s node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); console.log(`Chromium ${browser.version()}`); await browser.close();'
+          }
+          (
+            if prepare_chromium; then
+              echo 'runtime=runner' >> "$GITHUB_OUTPUT"
+            else
+              echo 'Runner browser preparation failed. Using the pinned Playwright image.'
+              docker pull "$PLAYWRIGHT_IMAGE"
+              echo 'runtime=container' >> "$GITHUB_OUTPUT"
+            fi
+          ) &
           browser_setup=$!
-          npm ci
           npm test
           npm run build
           wait "$browser_setup"
       - name: Run mobile tests
+        env:
+          BROWSER_RUNTIME: ${{ steps.browser.outputs.runtime }}
         run: |
+          if [[ "$BROWSER_RUNTIME" == runner ]]; then
+            exec npm run test:mobile
+          fi
+
           node_dir="$(dirname "$(dirname "$(command -v node)")")"
           # Playwright serves the local build and blocks external requests.
-          docker run --rm --ipc=host --network none \
+          docker run --rm --pull never --ipc=host --network none \
             --env npm_config_update_notifier=false \
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
             --volume "$node_dir:/opt/test-node:ro" \
