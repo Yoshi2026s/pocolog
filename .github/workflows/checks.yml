@@ -8,17 +8,30 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    container:
+    env:
       # Match Playwright in package-lock.json to reuse Chromium and its system dependencies.
-      image: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb
-      options: --ipc=host
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - run: npm run test:mobile
+      - name: Build and prepare Chromium
+        run: |
+          docker pull "$PLAYWRIGHT_IMAGE" &
+          browser_setup=$!
+          npm ci
+          npm test
+          npm run build
+          wait "$browser_setup"
+      - name: Run mobile tests
+        run: |
+          node_dir="$(dirname "$(dirname "$(command -v node)")")"
+          docker run --rm --ipc=host \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$node_dir:/opt/test-node:ro" \
+            --workdir /workspace "$PLAYWRIGHT_IMAGE" \
+            sh -c 'export PATH="/opt/test-node/bin:$PATH"; npm run test:mobile'
